@@ -31,18 +31,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.abonsan.hyakunin.game.quiz.KimarijiGroup
 import io.github.abonsan.hyakunin.game.quiz.PoemNumberRange
+import io.github.abonsan.hyakunin.R
 import io.github.abonsan.hyakunin.game.quiz.QuizConfig
+import io.github.abonsan.hyakunin.game.quiz.QuizFocus
 import io.github.abonsan.hyakunin.game.quiz.QuizReadRange
 import io.github.abonsan.hyakunin.ui.components.ChoiceRow
 import io.github.abonsan.hyakunin.ui.components.PanelDivider
 import io.github.abonsan.hyakunin.ui.components.PrimaryButton
 import io.github.abonsan.hyakunin.ui.components.ScreenHeader
+import io.github.abonsan.hyakunin.ui.components.SecondaryButton
 import io.github.abonsan.hyakunin.ui.components.SectionLabel
 import io.github.abonsan.hyakunin.ui.components.SelectedDescription
 import io.github.abonsan.hyakunin.ui.components.SettingBlock
 import io.github.abonsan.hyakunin.ui.components.SettingSpacing
 import io.github.abonsan.hyakunin.ui.components.SettingsCard
-import io.github.abonsan.hyakunin.ui.components.SwitchSetting
 import io.github.abonsan.hyakunin.ui.components.fadingBottomEdge
 import io.github.abonsan.hyakunin.ui.components.isWideLayout
 import io.github.abonsan.hyakunin.ui.theme.Sumi
@@ -61,15 +63,23 @@ internal const val QUIZ_DESCRIPTION = "上の句の読み上げを聞いて、�
 /** どこまで読むかの見出し。 */
 internal const val READ_RANGE_LABEL = "読み上げ"
 
-/** 「間違えた札だけ」の見出し。 */
-internal const val MISSED_ONLY_LABEL = "間違えた札だけ"
+/** 成績で絞るか（すべて・間違えた札・苦手な札）の見出し。 */
+internal const val FOCUS_LABEL = "出題する札"
+
+/** 成績の画面を開くボタンの文字。 */
+internal const val OPEN_STATS_LABEL = "成績を見る"
 
 /** 出題する札の数の表示。 */
 internal fun quizCountText(count: Int): String = if (count > 0) "出題する札：${count}首" else "条件に合う札がありません"
 
-/** 間違えた札の記録の説明。[count] は記録している札の数。 */
-internal fun missedDescription(count: Int): String =
-    if (count > 0) "これまでに間違えて、まだ正解していない札（${count}首）から出します" else "間違えた札はまだありません"
+/** 成績で絞るときの説明。[missedCount] は間違えた札、[weakCount] は苦手な札の数。 */
+internal fun focusDescription(focus: QuizFocus, missedCount: Int, weakCount: Int): String = when (focus) {
+    QuizFocus.ALL -> "歌番号と決まり字で選んだ札を、すべて出します"
+    QuizFocus.MISSED ->
+        if (missedCount > 0) "これまでに間違えて、まだ正解していない札（${missedCount}首）から出します" else "間違えた札はまだありません"
+    QuizFocus.WEAK ->
+        if (weakCount > 0) "成績で苦手と判定した札（${weakCount}首）から出します" else "苦手な札はまだありません"
+}
 
 /** 歌番号の選択肢を並べる段（1段に3つ）。狭い画面でも「81〜100」が小さくなりすぎないように2段にする。 */
 private val NumberRangeRows = PoemNumberRange.entries.chunked(3)
@@ -78,21 +88,24 @@ private val NumberRangeRows = PoemNumberRange.entries.chunked(3)
 private const val WIDE_SIDE_WEIGHT = 0.36f
 
 /**
- * 「札を覚える」の設定の画面。歌番号・決まり字・間違えた札だけかで出題範囲を選び、どこまで読むか（上の句だけ・
- * 下の句まで）を選んで、「練習開始」で始める。
+ * 「札を覚える」の設定の画面。歌番号・決まり字・成績での絞り込み（間違えた札・苦手な札）で出題範囲を選び、
+ * どこまで読むか（上の句だけ・下の句まで）を選んで、「練習開始」で始める。「成績を見る」で成績の画面を開く。
  * 範囲の保存は呼び出し側が [onConfigChange] で行う。範囲に合う札がない（[poemCount] が 0）ときは始められない。
  * 横に広い画面では、左に見出しと「練習開始」、右に設定を置く。低い画面ではスクロールする。
  *
  * @param missedCount 間違えた札として記録している札の数
+ * @param weakCount 成績で苦手と判定した札の数
  * @param poemCount 今の範囲で出題する札の数
  */
 @Composable
 fun QuizSetupScreen(
     config: QuizConfig,
     missedCount: Int,
+    weakCount: Int,
     poemCount: Int,
     onConfigChange: (QuizConfig) -> Unit,
     onStart: () -> Unit,
+    onOpenStats: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -104,7 +117,7 @@ fun QuizSetupScreen(
         val wide = isWideLayout(maxWidth, maxHeight)
         val spacing = if (wide) SettingSpacing.Dense else SettingSpacing.Regular
         val settings: @Composable ColumnScope.() -> Unit = {
-            SettingsCard { QuizRangeSettings(config, missedCount, onConfigChange, spacing) }
+            SettingsCard { QuizRangeSettings(config, missedCount, weakCount, onConfigChange, spacing) }
             Spacer(Modifier.height(if (wide) 12.dp else 14.dp))
             SettingsCard { QuizReadRangeSetting(config, onConfigChange, spacing) }
         }
@@ -126,6 +139,8 @@ fun QuizSetupScreen(
                             .padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
                     ) {
                         Description()
+                        Spacer(Modifier.height(12.dp))
+                        StatsButton(onOpenStats)
                     }
                     StartArea(poemCount, onStart, Modifier.padding(start = 16.dp, end = 8.dp, bottom = 12.dp))
                 }
@@ -158,7 +173,8 @@ fun QuizSetupScreen(
                         .verticalScroll(scroll)
                         .padding(horizontal = 20.dp),
                 ) {
-                    Description(Modifier.padding(start = 4.dp, top = 2.dp, bottom = 14.dp))
+                    Description(Modifier.padding(start = 4.dp, top = 2.dp, bottom = 10.dp))
+                    StatsButton(onOpenStats, Modifier.padding(bottom = 14.dp))
                     settings()
                     Spacer(Modifier.height(12.dp))
                 }
@@ -177,6 +193,18 @@ fun QuizSetupScreen(
 @Composable
 private fun Description(modifier: Modifier = Modifier) {
     Text(text = QUIZ_DESCRIPTION, modifier = modifier, style = MaterialTheme.typography.bodySmall, color = UsuzumiText)
+}
+
+/** 成績の画面を開くボタン。 */
+@Composable
+private fun StatsButton(onOpenStats: () -> Unit, modifier: Modifier = Modifier) {
+    SecondaryButton(
+        text = OPEN_STATS_LABEL,
+        onClick = onOpenStats,
+        modifier = modifier.fillMaxWidth(),
+        icon = R.drawable.ic_chart,
+        minHeight = 44.dp,
+    )
 }
 
 /** 出題する札の数と「練習開始」。札がなければ押せない。 */
@@ -219,11 +247,12 @@ private fun QuizReadRangeSetting(config: QuizConfig, onConfigChange: (QuizConfig
     }
 }
 
-/** 歌番号・決まり字・間違えた札だけか。 */
+/** 歌番号・決まり字・成績での絞り込み。 */
 @Composable
 private fun QuizRangeSettings(
     config: QuizConfig,
     missedCount: Int,
+    weakCount: Int,
     onConfigChange: (QuizConfig) -> Unit,
     spacing: SettingSpacing,
 ) {
@@ -252,11 +281,16 @@ private fun QuizRangeSettings(
         )
     }
     PanelDivider()
-    SwitchSetting(
-        title = MISSED_ONLY_LABEL,
-        description = missedDescription(missedCount),
-        checked = config.missedOnly,
-        onCheckedChange = { onConfigChange(config.copy(missedOnly = it)) },
-        spacing = spacing,
-    )
+    SettingBlock(spacing = spacing) {
+        SectionLabel(FOCUS_LABEL)
+        Spacer(Modifier.height(spacing.label))
+        ChoiceRow(
+            options = QuizFocus.entries,
+            selected = config.focus,
+            label = { it.label },
+            onSelect = { onConfigChange(config.copy(focus = it)) },
+        )
+        Spacer(Modifier.height(8.dp))
+        SelectedDescription(QuizFocus.entries, config.focus, { focusDescription(it, missedCount, weakCount) })
+    }
 }

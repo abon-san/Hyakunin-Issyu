@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.em
 import io.github.abonsan.hyakunin.R
 import io.github.abonsan.hyakunin.data.Poem
 import io.github.abonsan.hyakunin.game.VerseStyle
+import io.github.abonsan.hyakunin.game.quiz.QuizFocus
 import io.github.abonsan.hyakunin.game.quiz.QuizPhase
 import io.github.abonsan.hyakunin.game.quiz.QuizUiState
 import io.github.abonsan.hyakunin.ui.card.Torifuda
@@ -445,7 +446,7 @@ private fun ScoreSummary(state: QuizUiState, modifier: Modifier) {
                 text = if (state.missed.isEmpty()) {
                     "すべて正解です"
                 } else {
-                    "間違えた札は「$MISSED_ONLY_LABEL」で復習できます"
+                    "間違えた札は、「$FOCUS_LABEL」で「${QuizFocus.MISSED.label}」を選ぶと復習できます"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = UsuzumiText,

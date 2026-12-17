@@ -5,10 +5,16 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.abonsan.hyakunin.data.Poems
 import io.github.abonsan.hyakunin.game.VerseStyle
+import io.github.abonsan.hyakunin.game.kimarijiLength
+import io.github.abonsan.hyakunin.game.quiz.PracticeRecord
+import io.github.abonsan.hyakunin.game.quiz.QuizAnswerRecord
 import io.github.abonsan.hyakunin.game.quiz.QuizConfig
+import io.github.abonsan.hyakunin.game.quiz.QuizFocus
+import io.github.abonsan.hyakunin.game.quiz.QuizStats
 import io.github.abonsan.hyakunin.game.quiz.QuizUiState
 import io.github.abonsan.hyakunin.game.quiz.QuizViewModel
 import io.github.abonsan.hyakunin.ui.captureScreenshot
@@ -18,6 +24,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlin.random.Random
 
 /**
@@ -58,9 +66,11 @@ abstract class QuizScreensScreenshotTest(private val prefix: String) {
                 QuizSetupScreen(
                     config = QuizConfig(),
                     missedCount = 3,
+                    weakCount = 5,
                     poemCount = 100,
                     onConfigChange = {},
                     onStart = {},
+                    onOpenStats = {},
                     onBack = {},
                 )
             }
@@ -74,16 +84,18 @@ abstract class QuizScreensScreenshotTest(private val prefix: String) {
         composeRule.setContent {
             HyakuninTheme {
                 QuizSetupScreen(
-                    config = QuizConfig(missedOnly = true),
+                    config = QuizConfig(focus = QuizFocus.WEAK),
                     missedCount = 0,
+                    weakCount = 0,
                     poemCount = 0,
                     onConfigChange = {},
                     onStart = {},
+                    onOpenStats = {},
                     onBack = {},
                 )
             }
         }
-        composeRule.onNodeWithText(missedDescription(0)).assertExists()
+        composeRule.onNodeWithText(focusDescription(QuizFocus.WEAK, 0, 0)).assertExists()
         composeRule.onNodeWithText(QUIZ_START_LABEL).assertIsNotEnabled()
     }
 
@@ -135,7 +147,95 @@ abstract class QuizScreensScreenshotTest(private val prefix: String) {
         composeRule.onNodeWithText(RETRY_MISSED_LABEL).assertExists()
         capture("result")
     }
+
+    private fun showStats(stats: QuizStats) {
+        composeRule.setContent {
+            HyakuninTheme {
+                QuizStatsScreen(
+                    stats = stats,
+                    today = STATS_TODAY,
+                    onPracticeWeak = {},
+                    onClearRecords = {},
+                    onBack = {},
+                    zone = ZoneOffset.UTC,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun statsWeak() {
+        showStats(sampleStats())
+        composeRule.onNodeWithText(practiceWeakLabel(sampleStats().weakPoems().size)).assertExists()
+        capture("stats_weak")
+    }
+
+    @Test
+    fun statsAccuracy() {
+        showStats(sampleStats())
+        composeRule.onNodeWithText(StatsTab.ACCURACY.label).performClick()
+        composeRule.onNodeWithContentDescription("17番 正答率 0%").performClick()
+        capture("stats_accuracy")
+    }
+
+    @Test
+    fun statsConfusion() {
+        showStats(sampleStats())
+        composeRule.onNodeWithText(StatsTab.CONFUSION.label).performClick()
+        capture("stats_confusion")
+    }
+
+    @Test
+    fun statsHistory() {
+        showStats(sampleStats())
+        composeRule.onNodeWithText(StatsTab.HISTORY.label).performClick()
+        capture("stats_history")
+    }
+
+    @Test
+    fun statsEmpty() {
+        showStats(QuizStats())
+        composeRule.onNodeWithText(NO_RECORDS_TEXT).assertExists()
+        composeRule.onNodeWithText(practiceWeakLabel(0)).assertIsNotEnabled()
+        capture("stats_empty")
+    }
 }
+
+/** 成績の画面を撮る「今日」（2026年12月17日）。 */
+private val STATS_TODAY = LocalDate.of(2026, 12, 17).toEpochDay()
+
+/** 2週間ほど練習した成績。87・17・5番などを苦手にし、取り違えも入れる。 */
+private fun sampleStats(): QuizStats {
+    val random = Random(11)
+    var stats = QuizStats()
+    // 取り違えやすい組み合わせ（読まれた歌 → 取った札）
+    val confusions = mapOf(87 to 17, 17 to 87, 5 to 6, 22 to 23, 40 to 41, 70 to 72)
+    for (day in 0 until 14) {
+        if (day % 5 == 3) continue
+        val epochDay = STATS_TODAY - 13 + day
+        repeat(8 + random.nextInt(12)) {
+            val no = 1 + random.nextInt(80)
+            val poem = Poems.byNo(no)
+            val kimariji = kimarijiLength(poem, Poems.all)
+            val weak = no in confusions
+            val correct = random.nextFloat() > if (weak) 0.55f else 0.08f
+            val slow = no == 57 || no == 33
+            val record = QuizAnswerRecord(
+                poemNo = no,
+                chosenNo = if (correct) no else confusions[no] ?: (no % 100 + 1),
+                correct = correct,
+                revealedAtAnswer = kimariji + if (slow) 4 + random.nextInt(3) else random.nextInt(2),
+                kimarijiLength = kimariji,
+                readsShimo = false,
+            )
+            stats = stats.withAnswer(record, epochDay)
+        }
+        val finishedAt = (epochDay * 24 + 20) * 3_600_000L + day * 60_000L
+        stats = stats.withPractice(PracticeRecord(finishedAt, 10, 6 + random.nextInt(5)))
+    }
+    return stats
+}
+
 
 /** 一般的な大きさのスマホの縦画面。 */
 @RunWith(AndroidJUnit4::class)

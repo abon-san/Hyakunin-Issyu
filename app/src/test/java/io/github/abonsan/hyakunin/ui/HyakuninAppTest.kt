@@ -28,6 +28,7 @@ import io.github.abonsan.hyakunin.game.VerseStyle
 import io.github.abonsan.hyakunin.game.quiz.KimarijiGroup
 import io.github.abonsan.hyakunin.game.quiz.PoemNumberRange
 import io.github.abonsan.hyakunin.game.quiz.QuizConfig
+import io.github.abonsan.hyakunin.game.quiz.QuizFocus
 import io.github.abonsan.hyakunin.game.quiz.QuizPhase
 import io.github.abonsan.hyakunin.game.quiz.QuizReadRange
 import io.github.abonsan.hyakunin.game.voice.VoiceBankSource
@@ -39,12 +40,16 @@ import io.github.abonsan.hyakunin.ui.home.QUIZ_LABEL
 import io.github.abonsan.hyakunin.ui.match.LocalVoicePlayerFactory
 import io.github.abonsan.hyakunin.ui.quiz.CORRECT_VERDICT
 import io.github.abonsan.hyakunin.ui.quiz.FINISH_LABEL
-import io.github.abonsan.hyakunin.ui.quiz.MISSED_ONLY_LABEL
+import io.github.abonsan.hyakunin.ui.quiz.NO_RECORDS_TEXT
+import io.github.abonsan.hyakunin.ui.quiz.OPEN_STATS_LABEL
 import io.github.abonsan.hyakunin.ui.quiz.QUIZ_START_LABEL
 import io.github.abonsan.hyakunin.ui.quiz.QuizStore
 import io.github.abonsan.hyakunin.ui.quiz.RETRY_MISSED_LABEL
 import io.github.abonsan.hyakunin.ui.quiz.SEE_RESULT_LABEL
+import io.github.abonsan.hyakunin.ui.quiz.STATS_TITLE
+import io.github.abonsan.hyakunin.ui.quiz.StatsTab
 import io.github.abonsan.hyakunin.ui.quiz.WRONG_VERDICT
+import io.github.abonsan.hyakunin.ui.quiz.practiceWeakLabel
 import io.github.abonsan.hyakunin.ui.quiz.questionCounterText
 import io.github.abonsan.hyakunin.ui.quiz.quizCountText
 import io.github.abonsan.hyakunin.ui.quiz.scoreText
@@ -592,7 +597,7 @@ class HyakuninAppTest {
         composeRule.onNodeWithText(questionCounterText(1, 1)).assertExists()
         assertEquals(QuizPhase.Asking, quiz.uiState.value.phase)
 
-        // 途中でやめると練習の設定に戻る。「間違えた札だけ」にすると、記録した札だけを出す
+        // 途中でやめると練習の設定に戻る。出題する札を「間違えた札」にすると、記録した札だけを出す
         pressBack()
         composeRule.onNodeWithText("やめる").performClick()
         composeRule.onNodeWithText(QUIZ_START_LABEL).assertExists()
@@ -601,9 +606,83 @@ class HyakuninAppTest {
         pressBack()
         composeRule.onNodeWithText(QUIZ_LABEL).performClick()
         composeRule.onNodeWithText(quizCountText(100)).assertExists()
-        composeRule.onNodeWithText(MISSED_ONLY_LABEL).performScrollTo().performClick()
+        composeRule.onNodeWithText(QuizFocus.MISSED.label).performScrollTo().performClick()
         composeRule.onNodeWithText(quizCountText(1)).assertExists()
-        assertEquals(QuizConfig(missedOnly = true), quizStore.loadConfig())
+        assertEquals(QuizConfig(focus = QuizFocus.MISSED), quizStore.loadConfig())
+    }
+
+    @Test
+    fun theStatsShowTheWeakPoemsAndPracticeThem() {
+        askOnlySumiNoE()
+        settingsStore.save(AppSettings(voiceEnabled = false))
+        showApp()
+        composeRule.onNodeWithText(QUIZ_LABEL).performClick()
+        // 記録がなければ、苦手な札はない
+        composeRule.onNodeWithText(OPEN_STATS_LABEL).performScrollTo().performClick()
+        composeRule.onNodeWithText(STATS_TITLE).assertExists()
+        composeRule.onNodeWithText(NO_RECORDS_TEXT).assertExists()
+        composeRule.onNodeWithText(practiceWeakLabel(0)).assertIsNotEnabled()
+        pressBack()
+
+        // 18番を取り違えて練習を終える
+        composeRule.onNodeWithText(QUIZ_START_LABEL).performClick()
+        val wrong = activeQuiz()!!.uiState.value.question.choices.first { it.no != 18 }
+        composeRule.onNodeWithContentDescription(wrong.shimoKana).performClick()
+        composeRule.onNodeWithText(SEE_RESULT_LABEL).performClick()
+        composeRule.onNodeWithText(FINISH_LABEL).performClick()
+
+        // 成績に、苦手な札・取り違え・練習の履歴が出る
+        composeRule.onNodeWithText(OPEN_STATS_LABEL).performScrollTo().performClick()
+        composeRule.onNodeWithText(Poems.byNo(18).kami).assertExists()
+        composeRule.onNodeWithText(practiceWeakLabel(1)).assertIsEnabled()
+        composeRule.onNodeWithText(StatsTab.CONFUSION.label).performClick()
+        composeRule.onNodeWithText("取った札：${wrong.no}番　${wrong.shimo}").assertExists()
+        composeRule.onNodeWithText(StatsTab.HISTORY.label).performClick()
+        composeRule.onNodeWithText("1問中 0問正解（0%）").performScrollTo().assertExists()
+        composeRule.onNodeWithText(StatsTab.ACCURACY.label).performClick()
+        composeRule.onNodeWithContentDescription("18番 正答率 0%").performScrollTo().performClick()
+        composeRule.onNodeWithText("正答率 0%（1回）・最近 0/1").performScrollTo().assertExists()
+
+        // 苦手な札を練習すると、その札だけを出す
+        composeRule.onNodeWithText(StatsTab.WEAK.label).performClick()
+        composeRule.onNodeWithText(practiceWeakLabel(1)).performClick()
+        composeRule.onNodeWithText(questionCounterText(1, 1)).assertExists()
+        assertEquals(listOf(18), activeQuiz()!!.uiState.value.questions.map { it.poem.no })
+        composeRule.onNodeWithContentDescription(Poems.byNo(18).shimoKana).performClick()
+        assertEquals(emptySet<Int>(), quizStore.missed())
+        // 最近の正答率は 50% なので、まだ苦手
+        assertEquals(listOf(18), quizStore.stats().weakPoems())
+        assertEquals(2, quizStore.stats().totalAnswers)
+    }
+
+    @Test
+    fun theRecordsCanBeCleared() {
+        askOnlySumiNoE()
+        settingsStore.save(AppSettings(voiceEnabled = false))
+        showApp()
+        composeRule.onNodeWithText(QUIZ_LABEL).performClick()
+        composeRule.onNodeWithText(QUIZ_START_LABEL).performClick()
+        val wrong = activeQuiz()!!.uiState.value.question.choices.first { it.no != 18 }
+        composeRule.onNodeWithContentDescription(wrong.shimoKana).performClick()
+        composeRule.onNodeWithText(SEE_RESULT_LABEL).performClick()
+        composeRule.onNodeWithText(FINISH_LABEL).performClick()
+        composeRule.onNodeWithText(OPEN_STATS_LABEL).performScrollTo().performClick()
+
+        composeRule.onNodeWithText(StatsTab.HISTORY.label).performClick()
+        composeRule.onNodeWithText("記録を消す").performScrollTo().performClick()
+        // やめれば残る
+        composeRule.onNodeWithText("やめる").performClick()
+        assertEquals(setOf(18), quizStore.missed())
+        composeRule.onNodeWithText("記録を消す").performScrollTo().performClick()
+        composeRule.onNodeWithText("消す").performClick()
+        assertEquals(emptySet<Int>(), quizStore.missed())
+        assertEquals(0, quizStore.stats().totalAnswers)
+        composeRule.onNodeWithText("まだ終えた練習はありません。").performScrollTo().assertExists()
+        composeRule.onNodeWithText(StatsTab.WEAK.label).performClick()
+        composeRule.onNodeWithText(NO_RECORDS_TEXT).assertExists()
+        // 戻ると練習の設定
+        pressBack()
+        composeRule.onNodeWithText(QUIZ_START_LABEL).assertExists()
     }
 
     @Test
