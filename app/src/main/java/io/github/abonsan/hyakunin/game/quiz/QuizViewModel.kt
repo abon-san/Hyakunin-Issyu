@@ -67,14 +67,16 @@ data class QuizUiState(
  *
  * @param readsShimo 答える前に下の句まで読むか。false なら上の句だけ
  * @param allPoems 決まり字の判定と誤答の札に使う100首
- * @param onAnswered 答えるたびに、その歌と正解したかを渡す（間違えた札の記録に使う）
+ * @param onAnswered 答えるたびに、その答えを渡す（成績と間違えた札の記録に使う）
+ * @param onFinished すべての問題に答え終えたら、問題の数と正解の数を渡す（練習の履歴に使う）
  */
 class QuizViewModel(
     poems: List<Poem>,
     private val readsShimo: Boolean = false,
     private val random: Random = Random.Default,
     private val allPoems: List<Poem> = Poems.all,
-    private val onAnswered: (Poem, Boolean) -> Unit = { _, _ -> },
+    private val onAnswered: (QuizAnswerRecord) -> Unit = {},
+    private val onFinished: (questions: Int, correct: Int) -> Unit = { _, _ -> },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(start(poems, readId = 0L))
@@ -116,16 +118,27 @@ class QuizViewModel(
             correctCount = state.correctCount + if (correct) 1 else 0,
             missed = if (correct) state.missed else state.missed + poem,
         )
-        onAnswered(poem, correct)
+        onAnswered(
+            QuizAnswerRecord(
+                poemNo = poem.no,
+                chosenNo = poemNo,
+                correct = correct,
+                revealedAtAnswer = state.revealedKana,
+                kimarijiLength = state.question.kimarijiLength,
+                readsShimo = readsShimo,
+            ),
+        )
     }
 
     /** 答えた後に、次の問題へ進む（最後の問題なら終える）。 */
     fun next() {
         if (state.phase !is QuizPhase.Answered) return
-        _uiState.value = if (state.isLast) {
-            state.copy(phase = QuizPhase.Finished)
+        if (state.isLast) {
+            _uiState.value = state.copy(phase = QuizPhase.Finished)
+            onFinished(state.questions.size, state.correctCount)
         } else {
-            state.copy(index = state.index + 1, phase = QuizPhase.Asking, revealedKana = 0, readId = state.readId + 1)
+            _uiState.value =
+                state.copy(index = state.index + 1, phase = QuizPhase.Asking, revealedKana = 0, readId = state.readId + 1)
         }
     }
 

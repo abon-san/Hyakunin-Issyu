@@ -8,7 +8,8 @@ import kotlin.random.Random
 
 /** 「札を覚える」の出題範囲と、並べる札の選び方。 */
 class QuizQuestionsTest {
-    private fun nos(config: QuizConfig, missed: Set<Int> = emptySet()) = quizPoems(config, missed).map { it.no }
+    private fun nos(config: QuizConfig, missed: Set<Int> = emptySet(), weak: Set<Int> = emptySet()) =
+        quizPoems(config, missed, weak).map { it.no }
 
     @Test
     fun theWholeRangeIsAllHundredPoems() {
@@ -37,11 +38,18 @@ class QuizQuestionsTest {
         assertEquals(listOf(18), nos(QuizConfig(numberRange = PoemNumberRange.FROM_1, kimarijiGroup = KimarijiGroup.ONE)))
         // 間違えた札だけ: 記録のうち、範囲に入るもの
         val missed = setOf(3, 18, 33, 87)
-        assertEquals(listOf(3, 18, 33, 87), nos(QuizConfig(missedOnly = true), missed))
-        assertEquals(listOf(3, 18), nos(QuizConfig(numberRange = PoemNumberRange.FROM_1, missedOnly = true), missed))
-        assertEquals(listOf(18, 87), nos(QuizConfig(kimarijiGroup = KimarijiGroup.ONE, missedOnly = true), missed))
+        val weak = setOf(5, 18, 70)
+        assertEquals(listOf(3, 18, 33, 87), nos(QuizConfig(focus = QuizFocus.MISSED), missed, weak))
+        assertEquals(listOf(3, 18), nos(QuizConfig(numberRange = PoemNumberRange.FROM_1, focus = QuizFocus.MISSED), missed))
+        assertEquals(listOf(18, 87), nos(QuizConfig(kimarijiGroup = KimarijiGroup.ONE, focus = QuizFocus.MISSED), missed))
+        // 苦手な札だけ: 苦手と判定した札のうち、範囲に入るもの
+        assertEquals(listOf(5, 18, 70), nos(QuizConfig(focus = QuizFocus.WEAK), missed, weak))
+        assertEquals(listOf(18, 70), nos(QuizConfig(kimarijiGroup = KimarijiGroup.ONE, focus = QuizFocus.WEAK), missed, weak))
+        // 絞らなければ記録は関わらない
+        assertEquals(100, nos(QuizConfig(focus = QuizFocus.ALL), missed, weak).size)
         // 記録がなければ出す札もない
-        assertEquals(emptyList<Int>(), nos(QuizConfig(missedOnly = true)))
+        assertEquals(emptyList<Int>(), nos(QuizConfig(focus = QuizFocus.MISSED)))
+        assertEquals(emptyList<Int>(), nos(QuizConfig(focus = QuizFocus.WEAK)))
     }
 
     @Test

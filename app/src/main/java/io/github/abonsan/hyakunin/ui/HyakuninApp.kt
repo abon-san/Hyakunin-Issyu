@@ -48,6 +48,7 @@ import io.github.abonsan.hyakunin.ui.home.defaultReadingStyle
 import io.github.abonsan.hyakunin.ui.match.MatchRoute
 import io.github.abonsan.hyakunin.ui.quiz.QuizRoute
 import io.github.abonsan.hyakunin.ui.quiz.QuizSetupScreen
+import io.github.abonsan.hyakunin.ui.quiz.QuizStatsScreen
 import io.github.abonsan.hyakunin.ui.quiz.QuizStore
 import io.github.abonsan.hyakunin.ui.settings.AppSettings
 import io.github.abonsan.hyakunin.ui.settings.AppSettingsStore
@@ -78,6 +79,9 @@ internal enum class Screen {
 
     /** 「札を覚える」の練習。 */
     QUIZ,
+
+    /** 「札を覚える」の成績。 */
+    QUIZ_STATS,
 }
 
 /**
@@ -122,6 +126,14 @@ fun HyakuninApp(
 
     BackHandler(enabled = screen == Screen.SETUP || screen == Screen.SETTINGS || screen == Screen.QUIZ_SETUP) {
         screen = Screen.TOP
+    }
+    BackHandler(enabled = screen == Screen.QUIZ_STATS) { screen = Screen.QUIZ_SETUP }
+    // [poems] を出題する練習を、[readRange] の読み方で始める
+    val startQuiz = { poems: List<Poem>, readRange: QuizReadRange ->
+        quizPoemNos = poems.map { it.no }.toIntArray()
+        quizReadsShimo = readRange == QuizReadRange.THROUGH_SHIMO
+        quizId++
+        screen = Screen.QUIZ
     }
     // 対戦・練習を始めるまでに読み終えるよう、対戦設定・練習の設定を開いたら読み込み始める（設定の画面の「試聴」にも使う）
     LaunchedEffect(screen, settings.voiceEnabled) {
@@ -195,22 +207,34 @@ fun HyakuninApp(
         Screen.QUIZ_SETUP -> {
             var quizConfig by remember { mutableStateOf(quizStore.loadConfig()) }
             val missed = remember { quizStore.missed() }
-            val poems = remember(quizConfig, missed) { quizPoems(quizConfig, missed) }
+            val weak = remember { quizStore.stats().weakPoems().toSet() }
+            val poems = remember(quizConfig, missed, weak) { quizPoems(quizConfig, missed, weak) }
             QuizSetupScreen(
                 config = quizConfig,
                 missedCount = missed.size,
+                weakCount = weak.size,
                 poemCount = poems.size,
                 onConfigChange = {
                     quizConfig = it
                     quizStore.saveConfig(it)
                 },
-                onStart = {
-                    quizPoemNos = poems.map { it.no }.toIntArray()
-                    quizReadsShimo = quizConfig.readRange == QuizReadRange.THROUGH_SHIMO
-                    quizId++
-                    screen = Screen.QUIZ
-                },
+                onStart = { startQuiz(poems, quizConfig.readRange) },
+                onOpenStats = { screen = Screen.QUIZ_STATS },
                 onBack = { screen = Screen.TOP },
+            )
+        }
+        Screen.QUIZ_STATS -> {
+            var stats by remember { mutableStateOf(quizStore.stats()) }
+            QuizStatsScreen(
+                stats = stats,
+                today = remember { quizStore.today() },
+                // 苦手な札だけを、練習の設定の読み方で出す
+                onPracticeWeak = { startQuiz(stats.weakPoems().map(Poems::byNo), quizStore.loadConfig().readRange) },
+                onClearRecords = {
+                    quizStore.clearRecords()
+                    stats = quizStore.stats()
+                },
+                onBack = { screen = Screen.QUIZ_SETUP },
             )
         }
         Screen.QUIZ -> MatchScope(matchId = quizId, isActive = { screen == Screen.QUIZ }, holderKey = QUIZ_STORE_KEY) {
@@ -247,7 +271,8 @@ private fun VoicedQuiz(
             poems = poems,
             readsShimo = readsShimo,
             verseStyle = settings.verseStyle,
-            onAnswered = { poem, correct -> quizStore.recordAnswer(poem.no, correct) },
+            onAnswered = quizStore::recordAnswer,
+            onFinished = quizStore::recordPractice,
             onExit = onExit,
             voiceBank = bank,
             volume = settings.voiceVolume,

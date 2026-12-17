@@ -10,11 +10,17 @@ import kotlin.random.Random
 
 class QuizViewModelTest {
     private val answers = mutableListOf<Pair<Int, Boolean>>()
+    private val records = mutableListOf<QuizAnswerRecord>()
+    private val finished = mutableListOf<Pair<Int, Int>>()
 
     private fun quiz(vararg nos: Int) = QuizViewModel(
         poems = nos.map(Poems::byNo),
         random = Random(7),
-        onAnswered = { poem, correct -> answers += poem.no to correct },
+        onAnswered = {
+            records += it
+            answers += it.poemNo to it.correct
+        },
+        onFinished = { questions, correct -> finished += questions to correct },
     )
 
     private val QuizViewModel.state: QuizUiState get() = uiState.value
@@ -152,5 +158,49 @@ class QuizViewModelTest {
         assertEquals(kamiOnly.state.question.kamiKanaCount, kamiOnly.state.readKanaCount)
         kamiOnly.reveal(100)
         assertEquals(kamiOnly.state.question.kamiKanaCount, kamiOnly.state.revealedKana)
+    }
+
+    @Test
+    fun eachAnswerIsRecordedWithHowFastItWas() {
+        val vm = quiz(18, 31)
+        while (vm.state.question.poem.no != 31) {
+            vm.answer(vm.state.question.poem.no)
+            vm.next()
+        }
+        // 「あさぼらけ ありあけ」の8字目で、取り違えた
+        vm.reveal(8)
+        val wrong = vm.state.wrongChoice()
+        vm.answer(wrong)
+        assertEquals(
+            QuizAnswerRecord(
+                poemNo = 31,
+                chosenNo = wrong,
+                correct = false,
+                revealedAtAnswer = 8,
+                kimarijiLength = 6,
+                readsShimo = false,
+            ),
+            records.last(),
+        )
+    }
+
+    @Test
+    fun finishingAPracticeIsReportedOnce() {
+        val vm = quiz(18, 87, 57)
+        repeat(3) {
+            val state = vm.state
+            vm.answer(if (state.question.poem.no == 87) state.wrongChoice() else state.question.poem.no)
+            assertTrue(finished.isEmpty())
+            vm.next()
+        }
+        assertEquals(listOf(3 to 2), finished)
+        // 終えた後に「次へ」を押しても、もう知らせない
+        vm.next()
+        assertEquals(listOf(3 to 2), finished)
+        // やり直して終えると、また知らせる
+        vm.restart(listOf(Poems.byNo(87)))
+        vm.answer(87)
+        vm.next()
+        assertEquals(listOf(3 to 2, 1 to 1), finished)
     }
 }

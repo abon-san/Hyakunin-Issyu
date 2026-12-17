@@ -13,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.abonsan.hyakunin.data.Poem
 import io.github.abonsan.hyakunin.game.VerseStyle
+import io.github.abonsan.hyakunin.game.quiz.QuizAnswerRecord
 import io.github.abonsan.hyakunin.game.quiz.QuizPhase
 import io.github.abonsan.hyakunin.game.quiz.QuizViewModel
 import io.github.abonsan.hyakunin.game.voice.VoiceBank
@@ -24,7 +25,8 @@ import io.github.abonsan.hyakunin.ui.components.WafuDialog
  *
  * @param poems 出題する札（1枚以上）
  * @param readsShimo 答える前に下の句まで読むか。false なら上の句だけ
- * @param onAnswered 答えるたびに、その歌と正解したかを渡す（間違えた札の記録）
+ * @param onAnswered 答えるたびに、その答えを渡す（成績と間違えた札の記録）
+ * @param onFinished すべての問題に答え終えたら、問題の数と正解の数を渡す（練習の履歴）
  * @param voiceBank 読み上げ音声。null なら文字だけで読む
  * @param volume 読み上げの音量（設定の「音量」）
  */
@@ -33,12 +35,13 @@ fun QuizRoute(
     poems: List<Poem>,
     readsShimo: Boolean,
     verseStyle: VerseStyle,
-    onAnswered: (Poem, Boolean) -> Unit,
+    onAnswered: (QuizAnswerRecord) -> Unit,
+    onFinished: (questions: Int, correct: Int) -> Unit,
     onExit: () -> Unit,
     voiceBank: VoiceBank? = null,
     volume: Float = 1f,
 ) {
-    val viewModel = viewModel { QuizViewModel(poems, readsShimo = readsShimo, onAnswered = onAnswered) }
+    val viewModel = viewModel { QuizViewModel(poems, readsShimo = readsShimo, onAnswered = onAnswered, onFinished = onFinished) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val reader = rememberQuizReader()
     var confirmingExit by rememberSaveable { mutableStateOf(false) }
