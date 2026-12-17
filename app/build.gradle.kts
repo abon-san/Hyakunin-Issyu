@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.abonsan.hyakunin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.8.0"
+        versionCode = 16
+        versionName = "0.8.1"
     }
 
     // リリースの署名。鍵は環境変数で渡す（GitHub Actions が Secrets から渡す。RELEASING.md）。
